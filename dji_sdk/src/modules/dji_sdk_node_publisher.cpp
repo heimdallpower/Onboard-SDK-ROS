@@ -30,7 +30,7 @@ void unpack
   Telemetry::TimeStamp& package_time_stamp_out
 )
 {
-  assert(DJISDKNode::PACKAGE_ID_5HZ <= PackageID && PackageID <= DJISDKNode::PACKAGE_ID_400HZ);
+  assert(DJISDKNode::PACKAGE_ID_5HZ <= PackageID && PackageID <= DJISDKNode::PACKAGE_ID_EXTRA);
   ROS_ASSERT(*raw_ack_array == PackageID);
   *node_out               = reinterpret_cast<DJISDKNode*>(userData);
   package_time_stamp_out  = *(reinterpret_cast<Telemetry::TimeStamp*>(raw_ack_array + 1));

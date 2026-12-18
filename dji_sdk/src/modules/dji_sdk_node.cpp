@@ -11,6 +11,9 @@
 
 #include <dji_sdk/dji_sdk_node.h>
 
+#include <regex>
+#include <sstream>
+
 using namespace DJI::OSDK;
 
 DJISDKNode::DJISDKNode(ros::NodeHandle& nh, ros::NodeHandle& nh_private)
@@ -28,6 +31,32 @@ DJISDKNode::DJISDKNode(ros::NodeHandle& nh, ros::NodeHandle& nh_private)
   nh_private.param("gravity_const"            , gravity_const         , 9.801);
   nh_private.param("software_time_alignment"  , align_time_with_FC    , false);
   nh_private.param("use_broadcast"            , user_select_broadcast , false);
+  // On-demand extra telemetry; nothing extra is requested from the FC by default
+  // Also accepted as one string ("A, B" or "[A, B]"), which is what rosrun and roslaunch args give
+  std::string extra_telemetry_topics_string;
+  if (nh_private.getParam("extra_telemetry_topics", extra_telemetry_topics_string))
+  {
+    std::istringstream names(std::regex_replace(extra_telemetry_topics_string, std::regex("[^A-Za-z0-9_]+"), " "));
+    for (std::string name; names >> name;)
+      extra_telemetry_startup_topics.push_back(name);
+  }
+  else
+  {
+    XmlRpc::XmlRpcValue topic_list;
+    if (nh_private.getParam("extra_telemetry_topics", topic_list))
+    {
+      if (topic_list.getType() != XmlRpc::XmlRpcValue::TypeArray)
+        ROS_WARN("[dji_sdk] ~extra_telemetry_topics ignored: expected a string or a list of strings");
+      else
+        for (int i = 0; i < topic_list.size(); ++i)
+          if (topic_list[i].getType() == XmlRpc::XmlRpcValue::TypeString)
+            extra_telemetry_startup_topics.push_back(static_cast<std::string>(topic_list[i]));
+          else
+            ROS_WARN("[dji_sdk] ~extra_telemetry_topics: ignoring non-string element %d", i);
+    }
+  }
+  nh_private.param("extra_telemetry_freq"     , extra_telemetry_startup_freq  , 5);
+  nh_private.param("extra_telemetry_max_bytes_per_sec", extra_telemetry_max_bytes_per_sec, 10000);
 
   //! Default values for local Position
   local_pos_ref_latitude  = 0;
@@ -192,6 +221,7 @@ bool DJISDKNode::initServices(ros::NodeHandle& nh) {
   drone_arm_server          = nh.advertiseService("dji_sdk/drone_arm_control",              &DJISDKNode::droneArmCallback,               this);
   drone_task_server         = nh.advertiseService("dji_sdk/drone_task_control",             &DJISDKNode::droneTaskCallback,              this);
   sdk_ctrlAuthority_server  = nh.advertiseService("dji_sdk/sdk_control_authority",          &DJISDKNode::sdkCtrlAuthorityCallback,       this);
+  set_extra_telemetry_server = nh.advertiseService("dji_sdk/set_extra_telemetry",           &DJISDKNode::setExtraTelemetryCallback,      this);
   camera_action_server      = nh.advertiseService("dji_sdk/camera_action",                  &DJISDKNode::cameraActionCallback,           this);
   waypoint_upload_server    = nh.advertiseService("dji_sdk/mission_waypoint_upload",        &DJISDKNode::missionWpUploadCallback,        this);
   waypoint_action_server    = nh.advertiseService("dji_sdk/mission_waypoint_action",        &DJISDKNode::missionWpActionCallback,        this);
@@ -489,6 +519,8 @@ DJISDKNode::initPublisher(ros::NodeHandle& nh)
 
     trigger_publisher = nh.advertise<sensor_msgs::TimeReference>("dji_sdk/trigger_time", 10);
 
+    advertiseExtraTelemetry(nh);
+
     if (!initDataSubscribeFromFC(nh))
     {
       return false;
@@ -695,6 +727,18 @@ DJISDKNode::initDataSubscribeFromFC(ros::NodeHandle& nh)
     }
   }
 
+  // Optional, so a bad selection must not take down the standard telemetry
+  if (!extra_telemetry_startup_topics.empty())
+  {
+    std::string message;
+    uint32_t bytes_per_second;
+    if (setExtraTelemetry(extra_telemetry_startup_topics, extra_telemetry_startup_freq, message,
+                          bytes_per_second))
+      ROS_INFO_STREAM("[dji_sdk] Extra telemetry: " << message);
+    else
+      ROS_ERROR_STREAM("[dji_sdk] Extra telemetry not started: " << message);
+  }
+
   ros::Duration(1).sleep();
   return true;
 }
@@ -706,6 +750,11 @@ DJISDKNode::cleanUpSubscribeFromFC()
   vehicle->subscribe->removePackage(1, WAIT_TIMEOUT);
   vehicle->subscribe->removePackage(2, WAIT_TIMEOUT);
   vehicle->subscribe->removePackage(3, WAIT_TIMEOUT);
+  {
+    std::lock_guard<std::mutex> lock(extra_telemetry_mutex);
+    if (extra_telemetry_package_maybe_on_fc)
+      removeExtraTelemetryPackage();
+  }
   if (vehicle->hardSync)
   {
     vehicle->hardSync->unsubscribeNMEAMsgs();
