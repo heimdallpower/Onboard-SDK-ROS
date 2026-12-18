@@ -97,6 +97,18 @@ add_message_files(
   HardSyncDebugStamped.msg
   PackageTimestampDebug.msg
   PackageTimestampDebugStamped.msg
+  Float32Stamped.msg
+  UInt16Stamped.msg
+  ImuHighFreq.msg
+  GyroAcc.msg
+  GyroBias.msg
+  BaroPressTemp.msg
+  MagCalied.msg
+  NaviPos.msg
+  GPSDataExt.msg
+  GPSDataWithLevel.msg
+  GPSHeightWithFlag.msg
+  RTKRaw.msg
 )
 
 ## Generate services in the 'srv' folder
@@ -121,6 +133,7 @@ add_service_files(
   MissionHpGetInfo.srv
   MissionHpUpdateYawRate.srv
   MissionHpUpdateRadius.srv
+  SetExtraTelemetry.srv
   MissionHpResetYaw.srv
   SendMobileData.srv
   SendPayloadData.srv
@@ -193,7 +206,8 @@ add_executable(dji_sdk_node
   src/modules/dji_sdk_node_publisher.cpp
   src/modules/dji_sdk_node_mobile_comm.cpp
   src/modules/dji_sdk_node_payload_comm.cpp
-  src/modules/dji_sdk_node_time_sync.cpp)
+  src/modules/dji_sdk_node_time_sync.cpp
+src/modules/dji_sdk_node_extra_telemetry.cpp)
 
 ## Add cmake target dependencies of the executable/library
 ## as an example, message headers may need to be generated before nodes

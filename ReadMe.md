@@ -48,6 +48,37 @@ Onboard SDK ROS is backward compatible with M100. However, due to the limitation
 
 7. Some services are only available on A3/N3: `mfio_config`, `mfio_set_value`, `set_hardsyc`
 
+## Extra M600 Pro telemetry, on demand
+
+The M600 Pro FC can push 23 items that stock OSDK 3.8.1 has no entry for (raw baro, high-rate IMU,
+GPS raw/levels, gyro bias, RTK raw, ...; see `Telemetry::TOPIC_IMU_HIGH_FREQ` and following in the
+Onboard-SDK fork). None of them crosses the UART unless you select it. The selection goes in the FC's
+fifth and last subscription package, so it has one rate.
+
+At startup (private params, default: nothing):
+
+```
+<param name="extra_telemetry_topics" value="BARO_PRESS_TEMP_HF, NAVI_POS"/>  <!-- or a YAML list -->
+<param name="extra_telemetry_freq" value="50"/>                              <!-- 1, 5, 10, 50, 100, 200, 400 -->
+<param name="extra_telemetry_max_bytes_per_sec" value="10000"/>              <!-- UART budget, default 10000 -->
+```
+
+At runtime, replacing the current selection (an empty list stops it):
+
+```
+rosservice call /dji_sdk/set_extra_telemetry "{topics: [IMU_HIGH_FREQ, BARO_TEMPERATURE_HF], frequency: 100}"
+```
+
+Each item is published raw (FC frame and units, no conversion) on `/dji_sdk/extra/<lowercase name>`.
+A selection is refused before anything is sent to the FC when a name is unknown, the rate is invalid
+or above an item's cap (`GPS_RAW_LF`, `GPS_NUMSV_LF` and `RTK_RAW` allow at most 5 Hz), the payload
+exceeds 192 bytes, or `rate * (payload + 27)` exceeds the budget. The response reports that cost in
+bytes/s. If the FC rejects a selection (ack 0x22: uid unknown, 0x25: source offline, as the
+`GYRO_ACC_*` items are without real sensors), the previous selection is restored.
+
+`IMU_HIGH_FREQ` at 400 Hz costs 29200 B/s, about a third of the 921600-baud link, so it needs a
+raised budget.
+
 ## Support
 
 You can get support from DJI and the community with the following methods:

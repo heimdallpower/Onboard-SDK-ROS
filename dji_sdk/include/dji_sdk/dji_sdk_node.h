@@ -94,6 +94,11 @@
 #include <dji_sdk/StereoVGASubscription.h>
 #include <dji_sdk/SetupCameraStream.h>
 #endif
+#include <dji_sdk/SetExtraTelemetry.h>
+
+#include <mutex>
+#include <string>
+#include <vector>
 
 //! PPS synchronization
 #include "pps_synchronizer.hpp"
@@ -125,7 +130,8 @@ public:
     PACKAGE_ID_5HZ   = 0,
     PACKAGE_ID_50HZ  = 1,
     PACKAGE_ID_100HZ = 2,
-    PACKAGE_ID_400HZ = 3
+    PACKAGE_ID_400HZ = 3,
+    PACKAGE_ID_EXTRA = 4  // on demand, see dji_sdk_node_extra_telemetry.cpp
   };
 
 private:
@@ -137,6 +143,17 @@ private:
   bool initActions(ros::NodeHandle& nh);
   bool initDataSubscribeFromFC(ros::NodeHandle& nh);
   void cleanUpSubscribeFromFC();
+
+  //! On-demand extra M600 telemetry in package PACKAGE_ID_EXTRA
+  void advertiseExtraTelemetry(ros::NodeHandle& nh);
+  bool setExtraTelemetry(const std::vector<std::string>& topic_names, int freq,
+                         std::string& message, uint32_t& bytes_per_second);
+  unsigned startExtraTelemetryPackage(std::vector<Telemetry::TopicName> topics, int freq);
+  unsigned removeExtraTelemetryPackage();
+  bool setExtraTelemetryCallback(dji_sdk::SetExtraTelemetry::Request&  request,
+                                 dji_sdk::SetExtraTelemetry::Response& response);
+  static void publishExtraData(Vehicle* vehicle, RecvContainer recvFrame,
+                               DJI::OSDK::UserData userData);
   bool validateSerialDevice(LinuxSerialDevice* serialDevice);
   bool isM100();
 
@@ -318,6 +335,7 @@ private:
   //! OSDK core
   Vehicle* vehicle;
   //! general service servers
+  ros::ServiceServer set_extra_telemetry_server;
   ros::ServiceServer drone_activation_server;
   ros::ServiceServer sdk_ctrlAuthority_server;
   ros::ServiceServer camera_action_server;
@@ -455,6 +473,18 @@ private:
   std::string app_bundle_id; // reserved
   int         uart_or_usb;
   double      gravity_const;
+
+  //! On-demand extra telemetry. extra_telemetry_mutex is held by the service
+  //! across the blocking remove/start of the package; publishExtraData only
+  //! try_locks it, so the OSDK thread that delivers the ACK never waits on it.
+  std::vector<std::string>          extra_telemetry_startup_topics;
+  int                               extra_telemetry_startup_freq;
+  int                               extra_telemetry_max_bytes_per_sec;
+  std::mutex                        extra_telemetry_mutex;
+  std::vector<Telemetry::TopicName> extra_telemetry_active_topics;
+  int                               extra_telemetry_active_freq = 0;
+  bool                              extra_telemetry_package_maybe_on_fc = false;
+  std::vector<ros::Publisher>       extra_telemetry_publishers;  // indexed by TopicName
 
   //! use broadcast or subscription to get telemetry data
   TELEMETRY_TYPE telemetry_from_fc;
